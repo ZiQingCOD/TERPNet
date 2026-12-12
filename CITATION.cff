@@ -12,7 +12,7 @@ year: 2026
 journal: "The Visual Computer"
 type: software
 license: MIT
-repository-code: "https://github.com/hancy-lab/TERPNet"
+repository-code: "https://github.com/Ziqing-shit/TERPNet"
 keywords:
   - camouflaged object detection
   - reverse attention
