@@ -1,0 +1,70 @@
+{
+  "_comment": "B0 variant (~7.8 M parameters). Useful for unit tests, ablations and CPU smoke runs; not the configuration in the paper.",
+  "model": {
+    "backbone": "b0",
+    "width_mult": 1.0,
+    "sem_indices": [
+      3,
+      4,
+      5
+    ],
+    "texture_width": 64,
+    "texture_stride": 4,
+    "cg": 32,
+    "tem_mid": 32,
+    "tem_branches": 4,
+    "rapm_groups": 4,
+    "rapm_stages": 3,
+    "git_groups": 4,
+    "git_kernels": [
+      1,
+      3,
+      5
+    ],
+    "git_dilations": [
+      1,
+      1,
+      1
+    ],
+    "ncd_mid": 64,
+    "coarse_mid": 32,
+    "deep_supervision": false,
+    "wavelet": false,
+    "iterative": 1,
+    "dropout": 0.0
+  },
+  "data": {
+    "size": 352,
+    "train_imgs": "data/COD/Train/Imgs",
+    "train_gts": "data/COD/Train/GT",
+    "test_splits": {
+      "CAMO": {
+        "imgs": "data/COD/Test/CAMO/Imgs",
+        "gts": "data/COD/Test/CAMO/GT"
+      },
+      "COD10K": {
+        "imgs": "data/COD/Test/COD10K/Imgs",
+        "gts": "data/COD/Test/COD10K/GT"
+      },
+      "NC4K": {
+        "imgs": "data/COD/Test/NC4K/Imgs",
+        "gts": "data/COD/Test/NC4K/GT"
+      }
+    },
+    "workers": 4,
+    "eval_batch": 1
+  },
+  "train": {
+    "epochs": 60,
+    "batch_size": 16,
+    "lr": 0.0001,
+    "lr_min": 1e-05,
+    "warmup_epochs": 0,
+    "weight_decay": 0.0,
+    "grad_weight": 1.0,
+    "boundary_weight": 0.0,
+    "amp": false,
+    "ema": false,
+    "grad_clip": 0.0
+  }
+}

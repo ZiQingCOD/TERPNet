@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the paper below."
+title: "TERPNet: Insertion-Based Reverse Attention for Texture-Semantic Fusion in Camouflaged Object Detection"
+authors:
+  - family-names: "Li"
+    given-names: "Chuang"
+  - family-names: "Shi"
+    given-names: "Dongju"
+  - family-names: "Han"
+    given-names: "Chunyu"
+year: 2026
+journal: "The Visual Computer"
+type: software
+license: MIT
+repository-code: "https://github.com/hancy-lab/TERPNet"
+keywords:
+  - camouflaged object detection
+  - reverse attention
+  - texture enhancement
+  - grouped feature fusion

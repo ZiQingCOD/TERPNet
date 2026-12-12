@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "terpnet"
+version = "1.0.0"
+description = "TERPNet: insertion-based reverse attention for camouflaged object detection"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Chuang Li" }, { name = "Chunyu Han" }]
+dependencies = ["torch>=2.0", "numpy>=1.24", "Pillow>=9.0"]
+
+[project.optional-dependencies]
+metrics = ["scipy>=1.10"]
+
+[tool.setuptools]
+packages = ["terpnet"]
