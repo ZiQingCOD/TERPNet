@@ -129,6 +129,22 @@ Expected, to within seed noise (mean ± s.d. over three seeds, S_alpha):
 A full run takes about eight minutes on a laptop GPU and writes `synthetic_probe.json` with the
 per-seed values.
 
+## Figures 5 and 6 — metric distribution and qualitative panel
+
+```bash
+python tools/make_metric_figure.py --out figures/metrics.png          # Fig. 5 (from the tables)
+python tools/predict.py --cfg experiments/config_b4.json \
+    --ckpt runs/main/last.pth --split COD10K --out runs/main/preds/COD10K
+python tools/make_curves_figure.py --run ours=runs/main/preds \
+    --gt data/COD/Test --split CAMO COD10K NC4K --out figures/curves.png
+python tools/make_qualitative_figure.py --ours runs/main/preds --base runs/base/preds \
+    --split COD10K --n 6 --out figures/qualitative.png
+```
+
+`make_metric_figure.py` reads the transcribed values of Tables 1--3 and adds no measurement.
+`predict.py` dumps per-image probabilities; the two figure scripts then rebuild the panels at
+300--600 dpi from those files, so a figure can only display a run whose predictions exist on disk.
+
 ## Figure 4 — cost versus accuracy
 
 ```bash
