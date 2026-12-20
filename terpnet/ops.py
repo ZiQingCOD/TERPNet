@@ -18,6 +18,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .scale import SCALE_MODES, mix_inputs, route_weight
+from .spatial import SPATIAL_MODES, local_gate
 
 __all__ = [
     "ConvBR",
@@ -140,13 +141,14 @@ class SplitConcat(nn.Module):
         super().__init__()
         self.m = m
         self.mode = mode
-        extra = m if mode in SCALE_MODES else {"insert": m, "multiply_matched": m, "multiply": 0, "concat_tail": 1}[mode]
+        extra = m if mode in SCALE_MODES + SPATIAL_MODES else {"insert": m, "multiply_matched": m, "multiply": 0, "concat_tail": 1}[mode]
         self.fuse = ConvBR(ch + extra, ch, k)
 
     def forward(self, t, r, gate=None):
-        if self.mode in SCALE_MODES:
+        if self.mode in SCALE_MODES + SPATIAL_MODES:
             if gate is None:
-                gate = route_weight(r, self.mode)
+                gate = (local_gate(t, r, self.mode) if self.mode in SPATIAL_MODES
+                        else route_weight(r, self.mode))
             return self.fuse(mix_inputs(t, r, gate, self.m))
         u = grouped_insert(channel_split(t, self.m), r, mode=self.mode)
         return self.fuse(u)

@@ -1,0 +1,6 @@
+-r requirements.txt
+torchvision>=0.19
+opencv-python-headless>=4.8
+matplotlib>=3.7
+# Only needed for the optional DGNet checkout
+timm>=0.9

@@ -12,6 +12,15 @@ their predictions or training logs. No historical accuracy number is an expected
 The custom B4-scale encoder has an additional width multiplier. Training starts from random
 initialization unless a compatible state dictionary is provided.
 
+## Local spatial reverse attention
+
+The [end-to-end study](docs/SPATIAL.md) compares local routing, an image-wise mean
+and insertion from paired starts. It includes a separate RAPM-only reference,
+five fixed-weight interventions, strength-matched controls, three external
+checkpoints and synchronized timing. The six-pair primary NC4K comparison
+did not establish an advantage for local routing (Sα difference +0.00177,
+two-sided exact p = 0.09375). The ResNet-18 configuration is optional.
+
 ## Scale-adaptive fusion
 
 An optional foreground-area rule mixes reverse-guidance insertion and matched

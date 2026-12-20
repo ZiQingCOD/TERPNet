@@ -22,7 +22,7 @@ def mix_inputs(t, reverse, gate, groups):
     """Interpolate [T_j,R] and [R*T_j,mean_c(R*T_j)] groupwise, before fusion."""
     b, c, h, w = t.shape
     if (groups <= 0 or c % groups or reverse.shape != (b, 1, h, w)
-            or gate.shape != (b, 1, 1, 1)):
+            or gate.shape not in ((b, 1, 1, 1), (b, 1, h, w))):
         raise ValueError("Incompatible group count, response or routing shape")
     blocks = t.reshape(b, groups, c // groups, h, w)
     scale = 1 - gate + gate * reverse

@@ -24,6 +24,7 @@ import torch.nn as nn
 
 from .ops import SplitConcat, reverse_attention
 from .scale import SCALE_MODES, route_weight
+from .spatial import SPATIAL_MODES, local_gate
 
 __all__ = ["RAPM", "RAPMStream"]
 
@@ -64,6 +65,8 @@ class RAPMStream(nn.Module):
                                           mode="bilinear", align_corners=False)
         r = reverse_attention(p)              # Eq.(2)  R_1^G
         gate = route_weight(r, self.mode) if self.mode in SCALE_MODES else None
+        if self.mode in SPATIAL_MODES:
+            gate = local_gate(t1, r, self.mode)
         t = t1
         for stage in self.stages:             # Eq.(3)-(5)  i = 1..stages
             t = stage(t, r, gate)

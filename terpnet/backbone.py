@@ -239,3 +239,34 @@ def gradient_label(mask: torch.Tensor, thr: float = 0.5,
     mag = torch.sqrt(gx.square() + gy.square())
     mag = mag / mag.amax(dim=(2, 3), keepdim=True).clamp_min(1e-6)
     return mag.clamp(0, 1)
+
+
+class ResidualPyramid(nn.Module):
+    """Trainable ResNet-18 feature extractor and three trainable projections.
+
+    Construction never triggers a network download. The experiment runner
+    explicitly loads only the ImageNet encoder before fitting every layer.
+    """
+    out_channels = (32, 48, 64)
+
+    def __init__(self):
+        super().__init__()
+        from torchvision.models import resnet18
+        self.encoder = resnet18(weights=None)
+        self.encoder.fc = nn.Identity()
+        self.proj = nn.ModuleList(ConvBR(cin, cout, 1)
+                                  for cin, cout in zip((128, 256, 512), self.out_channels))
+
+    def initialize(self, state):
+        unused = {k for k in state if k.startswith("fc.")}
+        if unused != {"fc.weight", "fc.bias"}:
+            raise ValueError("Expected a complete torchvision ResNet-18 state dictionary")
+        self.encoder.load_state_dict({k: v for k, v in state.items() if k not in unused}, strict=True)
+
+    def forward(self, x):
+        net = self.encoder
+        x = net.maxpool(net.relu(net.bn1(net.conv1(x))))
+        a = net.layer2(net.layer1(x))
+        b = net.layer3(a)
+        c = net.layer4(b)
+        return [f(level) for f, level in zip(self.proj, (a, b, c))]

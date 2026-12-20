@@ -19,7 +19,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .backbone import EfficientNetBackbone, TextureEncoder
+from .backbone import EfficientNetBackbone, TextureEncoder, ResidualPyramid
 from .git import GIT
 from .ncd import CoarseHead, NCD
 from .rapm import RAPMStream
@@ -115,8 +115,12 @@ class TERPNet(nn.Module):
         cfg = cfg or TERPNetConfig(**kw)
         self.cfg = cfg
 
-        self.sem = EfficientNetBackbone(cfg.backbone, cfg.width_mult,
-                                        cfg.sem_indices)
+        if cfg.backbone == "resnet18":
+            if cfg.width_mult != 1 or tuple(cfg.sem_indices) != (3, 4, 5):
+                raise ValueError("ResNet-18 uses native width and levels 3 to 5")
+            self.sem = ResidualPyramid()
+        else:
+            self.sem = EfficientNetBackbone(cfg.backbone, cfg.width_mult, cfg.sem_indices)
         self.sem_ch: List[int] = list(self.sem.out_channels)     # [C3, C4, C5]
 
         in_ch = 4 if cfg.wavelet else 3
