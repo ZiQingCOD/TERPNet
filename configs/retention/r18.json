@@ -1,0 +1,70 @@
+{
+  "_comment": "Full-network 224 study. Use experiments.retention_train for the paired arms and initialization.",
+  "model": {
+    "backbone": "resnet18",
+    "width_mult": 1.0,
+    "sem_indices": [
+      3,
+      4,
+      5
+    ],
+    "texture_width": 24,
+    "texture_stride": 4,
+    "cg": 16,
+    "tem_mid": 8,
+    "tem_branches": 4,
+    "rapm_groups": 4,
+    "rapm_stages": 3,
+    "rapm_mode": "retention",
+    "git_groups": 4,
+    "ncd_mid": 32,
+    "coarse_mid": 16
+  },
+  "data": {
+    "root": "data/COD",
+    "size": 224,
+    "workers": 2,
+    "eval_batch": 16,
+    "exclude_duplicates": [
+      "NC4K",
+      "COD10K",
+      "CAMO",
+      "CHAMELEON"
+    ]
+  },
+  "train": {
+    "epochs": 30,
+    "batch_size": 32,
+    "lr": 0.001,
+    "lr_min": 1e-05,
+    "backbone_lr_mult": 0.1,
+    "weight_decay": 0.0001,
+    "grad_weight": 1.0,
+    "coarse_weight": 0.5,
+    "amp": false,
+    "control_lr": 0.005
+  },
+  "study": {
+    "seeds": [
+      20,
+      21,
+      22,
+      23,
+      24,
+      25
+    ],
+    "arms": [
+      "local",
+      "uniform",
+      "matched",
+      "multiply",
+      "fixed"
+    ],
+    "checkpoints": [
+      3,
+      15,
+      30
+    ],
+    "validation": 383
+  }
+}

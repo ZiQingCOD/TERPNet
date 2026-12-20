@@ -1,0 +1,100 @@
+# Learning texture recovery independently of spatial redistribution
+
+This is a new 224 × 224 full-network protocol. The earlier [spatial study](SPATIAL.md)
+uses different training settings. Use revision af265252e8 for an exact source-hash
+audit of the earlier study.
+
+## What the model controls
+
+Let P denote the coarse foreground probability, R = 1 − P and X the incoming
+texture of one refinement stage. Under the earlier interpolation, the multiplier
+on X is g = R + AP. Even a circular shift of A can change average g. Moreover,
+constant mean g need not preserve the sum of absolute gated feature values.
+
+The new rule learns a per-image scalar s from the mean probability, mean
+4P(1−P) and mean local score via a sigmoid with an intercept. Its four parameters
+start at (logit(0.2), 0, 0, 0). A shared image-level scalar is used in three
+stages. The local score is the previous insertion map computed from the initial
+enhanced texture, uncertainty, local probability range and texture contrast.
+
+At each stage set H = mean over channels of |X|. Center the score and remove its
+projection on centered P and the orthogonalized centered PH. Let z denote the
+recentered residual. Each image and stage uses
+
+    A = s + s(1−s) z / max(max |z|, 0.05)
+    g = R + AP
+    group input = [g X_j, R (s + (1−s) mean_channels(X_j))]
+
+Because the normalized residual lies in [−1,1], A lies in [s², 2s−s²].
+The extra channel depends on s alone for a given X and R. In exact arithmetic
+with nondegenerate bases, the residual has zero mean and zero inner product
+with P and PH. Therefore three spatial means agree with those of the uniform
+s rule on the **same stage input**.
+
+* Mean A equals s.
+* Mean g equals mean(R + sP).
+* Mean Hg equals mean H(R + sP). Since g is nonnegative, this controls the
+  mean absolute texture entering the main channels of the fusion convolution.
+
+A variance floor of 1e-12 prevents division by zero. The evaluation measures
+all three errors per image per stage, including degenerate cases. Different
+networks and earlier interventions can produce different X and P. The
+constraints do not equate downstream feature energy, distributions or masks.
+
+## Predeclared design
+
+| Arm | Input rule | Purpose |
+|---|---|---|
+| local | Learned s with spatial projection | Proposed operator |
+| uniform | Learned s, A = s | Same parameter count and matched initialization |
+| matched | [RX_j, mean(RX_j)] | Width-matched multiplication, no controller |
+| multiply | RX_j only | Bare multiplication with a narrower convolution |
+| fixed | Projected map with s = 0.20 | Separately trained strength ablation |
+
+The primary endpoint is the paired local minus uniform difference in final
+NC4K Sα over seeds 20 through 25. Compute image means within seed, a two-sided
+exact Wilcoxon signed-rank test and an unadjusted paired 95% t interval.
+All other analyses are descriptive. The benchmarks were used previously.
+There is no claim of preregistration or blind external validation.
+
+Pretrained ResNet-18 and all other parts are unfrozen. Training, development
+and testing use 224 pixels. Of the 4,031 training pairs left after exact file
+deduplication, 383 are reserved by a deterministic hash for development MAE.
+The remaining 3,648 pairs give 114 batches of 32 per epoch. Use identical
+sample permutations and horizontal flips across the five fitted arms.
+Train 30 epochs with AdamW and cosine decay to 1% of each initial rate.
+The encoder, head and controller start at 0.0001, 0.001 and 0.005 respectively.
+Weight decay is 0.0001 except for the unpenalized controller. The shared loss
+uses 1 + 5 |avg31(Y) − Y| for normalized boundary-weighted BCE and soft IoU,
+gradient MSE and half-weight coarse BCE. Epochs 3 and 15 serve as diagnostics.
+Only epoch 30 is the final endpoint. No selection uses development or test scores.
+
+## Reproduction
+
+Use the data layout in [SPATIAL.md](SPATIAL.md). Run from the repository root.
+Use a new directory for each changed configuration. Training saves a resumable
+model plus optimizer every three epochs. A completed run retains its three
+milestone weights, epoch histories, gradient checks and parameter changes.
+Reissuing the commands validates existing files before skipping completed work.
+
+```bash
+python -m pip install -r requirements-spatial.txt
+python -m unittest discover -s tests -v
+DATA=/path/to/COD
+RUN=runs/retention
+DEVICE=mps
+python -m experiments.spatial_data --data "$DATA" --cache "$RUN/cache" --train-size 224 --test-size 224
+python -m experiments.retention_train --cache "$RUN/cache" --runs "$RUN/runs" --device "$DEVICE"
+python -m experiments.retention_eval --cache "$RUN/cache" --runs "$RUN/runs" --out "$RUN/eval" --device "$DEVICE"
+```
+
+The evaluation script can also follow a running trainer using --wait 14400
+after protocol.json exists. The limit applies per model. Each primary path is
+checked against the ordinary model forward. It scores NC4K at all milestones
+and COD10K, CAMO and CHAMELEON at the final milestone. Scoring uses raw sigmoid
+outputs and the same metric definitions as SPATIAL.md. The local NC4K pass
+also applies five fixed-weight interventions. Uniform, half-grid shift **before
+reprojection**, no projection beyond centering, fixed s and the matched
+multiplication endpoint are separate from independent training. The
+unprojected control is expected to lose the gain and absolute mass constraints.
+The per-image NPZ files contain names, columns and arrays of shape N × 3 × K.

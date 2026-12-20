@@ -23,6 +23,7 @@ from .backbone import EfficientNetBackbone, TextureEncoder, ResidualPyramid
 from .git import GIT
 from .ncd import CoarseHead, NCD
 from .rapm import RAPMStream
+from .retention import RETENTION_MODES, RetentionStream
 from .tem import TEM
 
 __all__ = ["TERPNet", "TERPNetConfig"]
@@ -135,8 +136,9 @@ class TERPNet(nn.Module):
         self.tem = TEM(cfg.cg, mid=cfg.tem_mid, n_branch=cfg.tem_branches) \
             if cfg.use_tem else nn.Identity()
         self.coarse = CoarseHead(self.sem_ch, mid=cfg.coarse_mid)
-        self.rapm = RAPMStream(cfg.cg, m=cfg.rapm_groups, stages=cfg.rapm_stages,
-                               mode=cfg.rapm_mode) if cfg.use_rapm else None
+        stream = RetentionStream if cfg.rapm_mode in RETENTION_MODES else RAPMStream
+        self.rapm = stream(cfg.cg, m=cfg.rapm_groups, stages=cfg.rapm_stages,
+                           mode=cfg.rapm_mode) if cfg.use_rapm else None
         self.git = GIT(cfg.cg, tuple(self.sem_ch), n=cfg.git_groups,
                        kernels=tuple(cfg.git_kernels),
                        dilations=tuple(cfg.git_dilations), interleave=cfg.git_interleave) if cfg.use_git else None

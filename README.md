@@ -12,6 +12,14 @@ their predictions or training logs. No historical accuracy number is an expected
 The custom B4-scale encoder has an additional width multiplier. Training starts from random
 initialization unless a compatible state dictionary is provided.
 
+## Learned texture retention
+
+[The 224-pixel paired protocol](docs/RETENTION.md) separates the learned
+image-level strength from spatial variation. It constrains the mean insertion
+coefficient, the texture multiplier and the retained absolute texture per stage.
+The controls include both bare and width-matched multiplicative attention.
+The new operator is optional. The default reference configuration is unchanged.
+
 ## Local spatial reverse attention
 
 The [end-to-end study](docs/SPATIAL.md) compares local routing, an image-wise mean
