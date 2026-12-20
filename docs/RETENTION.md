@@ -123,3 +123,23 @@ parameters in memory. NC4K masks never set this constant. The paired change
 is intervention minus intact, for local and uniform separately. This tests
 sensitivity to image conditioning without the potentially large average
 strength change caused by forcing 0.20. It is not a refit of a learned intercept.
+
+### Additional context and figures
+
+The [ESCNet project](https://github.com/suy9/ESCNet/tree/b80bb3004a2ea45dcaf7314445cfbf57cf827fe4)
+provides archived 8-bit predictions for CAMO, COD10K and NC4K. Use the linked
+ESCNet_Preds.zip as supplied. The separate map-only comparison uses exact
+filename stems, division by 255 and bilinear resizing to the evaluation grid.
+Neither the original inference size nor the normalization history is controlled.
+No ESCNet code, weights, images or maps are redistributed here.
+
+```bash
+python -m experiments.retention_maps --cache "$RUN/cache" --archive /path/to/ESCNet_Preds.zip --out "$RUN/ESCNet"
+python -m pip install matplotlib
+python -m tools.plot_retention --summary "$RUN/summary" --pilot docs/retention/pilot.csv --examples "$RUN/eval/seed_20/local/epoch_30/examples.npz" --out "$RUN/figures"
+```
+
+The pilot table summarizes the earlier spatial fits at af265252e8. Its A
+and g columns refer to the original map, with corresponding shifted variants.
+These observations motivated the projection. The pilot uses a different
+resolution and loss and is excluded from the new paired analysis.

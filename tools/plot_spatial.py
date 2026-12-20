@@ -29,9 +29,9 @@ def export(fig, path, rows):
     plt.close(fig)
 
 
-def paired(data, seeds, path, label):
+def paired(data, seeds, path, label, width_mm=152):
     n = len(data)
-    fig, ax = plt.subplots(figsize=(152/25.4, (23 + n*12)/25.4))
+    fig, ax = plt.subplots(figsize=(width_mm/25.4, (23 + n*12)/25.4))
     fig.subplots_adjust(left=.25, bottom=.215, right=.965, top=.955)
     ax.axvline(0, color="#7A8790", lw=.85, ls="--")
     rows = [["label", "mean", "lower", "upper", *[f"seed_{s}" for s in seeds]]]
