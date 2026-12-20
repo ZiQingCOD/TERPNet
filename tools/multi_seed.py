@@ -1,27 +1,9 @@
-"""Multi-seed evaluation with mean +- std and a paired significance test.
-
-Reported margins of a few thousandths of a point sit inside the seed-to-seed
-variation of a COD model.  This script turns single-run point estimates into a
-claim that can be checked.
-
-    python tools/multi_seed.py --cfg configs/v2_terpnet_cod10k.json --seeds 5
-
-Outputs, per split:
-
-    S_alpha = 0.8xx ± 0.00x      (n=5 seeds)
-    paired Wilcoxon vs. each baseline: p = ...
-
-The Wilcoxon signed-rank test is exact (enumeration of 2^n sign patterns), so no
-SciPy is required for n <= 20.
-"""
-
+"""Summarize result files. Paired diagnostics use experiments.paired_stats."""
 from __future__ import annotations
 
 import argparse
-import itertools
 import json
 import os
-import statistics
 import sys
 
 import numpy as np
@@ -30,22 +12,30 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def wilcoxon_exact(a, b):
-    """Two-sided exact Wilcoxon signed-rank p-value (no ties dropped)."""
-    d = np.asarray(a, float) - np.asarray(b, float)
+    """Two-sided signed-rank test conditional on nonzero absolute differences.
+
+    Double midranks so ties are exact integers. Count subset sums by dynamic
+    programming, including both signs independently for each tied observation.
+    """
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    if a.ndim != 1 or a.shape != b.shape or not a.size or not np.isfinite([a, b]).all():
+        raise ValueError("Expected equal-length finite paired vectors")
+    d = a - b
     d = d[d != 0]
-    n = len(d)
-    if n == 0:
+    if not d.size:
         return 1.0
-    r = np.argsort(np.argsort(np.abs(d))) + 1
-    w_obs = np.sum(r[d > 0])
-    cnt = 0
-    total = 0
-    for signs in itertools.product([0, 1], repeat=n):
-        total += 1
-        w = np.sum(r * np.asarray(signs))
-        if min(w, n * (n + 1) / 2 - w) <= min(w_obs, n * (n + 1) / 2 - w_obs):
-            cnt += 1
-    return cnt / total
+    if len(d) > 100:
+        raise ValueError("Exact test supports up to 100 nonzero seed pairs")
+    x = np.abs(d)
+    ordered = np.sort(x)
+    ranks = np.searchsorted(ordered, x, "left") + np.searchsorted(ordered, x, "right") + 1
+    obs, total = int(ranks[d > 0].sum()), int(ranks.sum())
+    tail = min(obs, total - obs)
+    counts = [1] + [0] * tail
+    for rank in map(int, ranks):
+        for i in range(tail, rank - 1, -1):
+            counts[i] += counts[i-rank]
+    return min(1.0, 2 * sum(counts) / 2 ** len(d))
 
 
 def summarize(values, name):

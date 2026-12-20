@@ -1,4 +1,4 @@
-torch>=2.0
+torch>=2.4
 numpy>=1.24
 Pillow>=9.0
-scipy>=1.10        # optional: fast Euclidean distance transform inside F_beta^w
+scipy>=1.10        # paired statistics and fast distance transform

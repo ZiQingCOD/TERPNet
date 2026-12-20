@@ -7,13 +7,14 @@ name = "terpnet"
 version = "1.0.0"
 description = "TERPNet: insertion-based reverse attention for camouflaged object detection"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Chuang Li" }, { name = "Chunyu Han" }]
-dependencies = ["torch>=2.0", "numpy>=1.24", "Pillow>=9.0"]
+dependencies = ["torch>=2.4", "numpy>=1.24", "Pillow>=9.0"]
 
 [project.optional-dependencies]
 metrics = ["scipy>=1.10"]
+experiments = ["scipy>=1.10", "torchvision>=0.19", "timm>=1.0"]
 
 [tool.setuptools]
 packages = ["terpnet"]

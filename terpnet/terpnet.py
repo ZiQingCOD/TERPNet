@@ -6,8 +6,8 @@ Top-level assembly of the architecture (Figure 1 of the paper)
                 │                                          ├─► GIT ─► NCD ─► P^C
                 └─► EfficientNet ─► f3,f4,f5 ─► CoarseHead ─► P^G ─┘
 
-Every architectural hyperparameter is exposed as a keyword argument, so the
-configuration reported in the paper can be reproduced exactly (see ``configs/``).
+This is the released reference architecture. Historical checkpoint results
+are separate from measurements made with this code.
 """
 
 from __future__ import annotations
@@ -43,10 +43,11 @@ class TERPNetConfig:
     # ---- RAPM ----------------------------------------------------------- #
     rapm_groups: int = 4             # m_i
     rapm_stages: int = 3             # number of circles in Figure 1
-    rapm_mode: str = "insert"        # "insert" (ours) | "multiply" | "concat_tail"
+    rapm_mode: str = "insert"        # insert | multiply | multiply_matched | concat_tail
     grad_thr: float = 0.5            # gradient-label binarisation threshold
-    grad_kernel: str = "sobel"       # "sobel" | "canny"
+    grad_kernel: str = "sobel"       # "sobel" | "prewitt" | "scharr"
     # ---- GIT ------------------------------------------------------------ #
+    git_interleave: bool = True
     git_groups: int = 4              # N
     git_kernels: Sequence[int] = (1, 3, 5)
     git_dilations: Sequence[int] = (1, 1, 1)
@@ -134,7 +135,7 @@ class TERPNet(nn.Module):
                                mode=cfg.rapm_mode) if cfg.use_rapm else None
         self.git = GIT(cfg.cg, tuple(self.sem_ch), n=cfg.git_groups,
                        kernels=tuple(cfg.git_kernels),
-                       dilations=tuple(cfg.git_dilations)) if cfg.use_git else None
+                       dilations=tuple(cfg.git_dilations), interleave=cfg.git_interleave) if cfg.use_git else None
         self.plain = nn.ModuleList([PlainFusion(cfg.cg, c) for c in self.sem_ch]) \
             if not cfg.use_git else None
         self.ncd = NCD(tuple(self.sem_ch), mid=cfg.ncd_mid,
@@ -166,7 +167,7 @@ class TERPNet(nn.Module):
             ts = self.git(cg, [f3, f4, f5])            # T_3^T, T_4^T, T_5^T
         else:                                          # ablation: no interleaving
             ts = [p(cg, f) for p, f in zip(self.plain, (f3, f4, f5))]
-        logits, aux = self.ncd(*ts)                    # P^C
+        logits, aux = self.ncd(*(self.drop(t) for t in ts))                    # P^C
         out = {
             "logits": F.interpolate(logits, size=size, mode="bilinear",
                                     align_corners=False),

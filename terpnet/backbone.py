@@ -196,18 +196,13 @@ class EfficientNetBackbone(nn.Module):
 
 
 def load_imagenet_weights(backbone, path=None):
-    """Optional ImageNet initialisation hook.
-
-    Either drop in a ``timm``/``torchvision`` state-dict for the same variant
-    (recommended for publication numbers) or train from scratch.  Mismatched keys
-    are reported instead of being silently ignored.
-    """
-    if path is None:
-        return backbone
-    sd = torch.load(path, map_location="cpu")
-    sd = sd.get("state_dict", sd)
-    missing, unexpected = backbone.load_state_dict(sd, strict=False)
-    print(f"[backbone] {path}: {len(missing)} missing / {len(unexpected)} unexpected keys")
+    """Strictly load a matching custom backbone, or the sem.* keys of a full model."""
+    if path is not None:
+        sd = torch.load(path, map_location="cpu", weights_only=True)
+        sd = sd.get("state_dict", sd.get("model", sd))
+        if any(k.startswith("sem.") for k in sd):
+            sd = {k[4:]: v for k, v in sd.items() if k.startswith("sem.")}
+        backbone.load_state_dict(sd, strict=True)
     return backbone
 
 
@@ -241,6 +236,6 @@ def gradient_label(mask: torch.Tensor, thr: float = 0.5,
     zp = F.pad(z, (1, 1, 1, 1), mode="replicate")
     gx = F.conv2d(zp, kx)
     gy = F.conv2d(zp, kt)
-    mag = torch.sqrt(gx ** 2 + gy ** 2 + 1e-6)
-    mag = mag / (mag.amax(dim=(2, 3), keepdim=True) + 1e-6)
+    mag = torch.sqrt(gx.square() + gy.square())
+    mag = mag / mag.amax(dim=(2, 3), keepdim=True).clamp_min(1e-6)
     return mag.clamp(0, 1)

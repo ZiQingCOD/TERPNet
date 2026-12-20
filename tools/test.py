@@ -1,6 +1,6 @@
 """Evaluate a checkpoint on CAMO / COD10K / NC4K.
 
-    python tools/test.py --cfg configs/v1_terpnet_cod10k.json \
+    python tools/test.py --cfg configs/terpnet_cod.json \
         --ckpt runs/v1_s0/best.pth --splits CAMO COD10K NC4K --tta
 
 Prints one Markdown table row per split, ready to paste into a manuscript:
@@ -19,13 +19,14 @@ import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from terpnet.engine import build_model, count_params, evaluate, make_test_loader  # noqa: E402
+from terpnet.engine import build_model, evaluate, make_test_loader, load_evaluation_weights  # noqa: E402
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cfg", required=True)
-    ap.add_argument("--ckpt", default=None)
+    ap.add_argument("--ckpt", required=True)
+    ap.add_argument("--deploy", action="store_true")
     ap.add_argument("--splits", nargs="+", default=["CAMO", "COD10K", "NC4K"])
     ap.add_argument("--tta", action="store_true")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -36,12 +37,12 @@ def main():
     if a.tta:
         cfg["data"]["tta"] = True
     model = build_model(cfg, a.device)
-    if a.ckpt:
-        sd = torch.load(a.ckpt, map_location=a.device, weights_only=False)
-        key = "ema" if "ema" in sd else "model"
-        model.load_state_dict(sd[key])
-        print(f"[ckpt] {a.ckpt} ({key}), epoch={sd.get('epoch')}")
-    print(f"[cfg] params={count_params(model)/1e6:.2f}M  tta={bool(cfg['data'].get('tta'))}")
+    key, epoch = load_evaluation_weights(model, a.ckpt)
+    print(f"[ckpt] {a.ckpt} ({key}), epoch={epoch}")
+    if a.deploy:
+        from terpnet.deploy import for_inference
+        model = for_inference(model)
+    print(f"[cfg] params={sum(p.numel() for p in model.parameters())/1e6:.2f}M  tta={bool(cfg['data'].get('tta'))}")
 
     rows = {}
     for sp in a.splits:

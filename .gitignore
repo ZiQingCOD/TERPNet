@@ -10,3 +10,7 @@ figures/*.png
 *.pt
 *.json.bak
 .DS_Store
+
+experiments/results/
+experiments/logs/
+synthetic_probe.json

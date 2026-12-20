@@ -1,10 +1,8 @@
 """Evaluation metrics for COD: MAE, S_alpha, E_phi, F_beta^w (+ PR / F curves).
 
-Pure NumPy implementation, no project dependency.  The four measures follow the
-original definitions and the reference behaviour of ``py_sod_metrics``
-(v1.7.1, MIT licence), which is the implementation used by essentially every COD
-paper, so the numbers this file reports are directly comparable with published
-tables:
+These functions use floating predictions without image-wise min/max stretching.
+The accumulator retains the historical weighted-F beta of 0.3. Compare only
+after matching preprocessing, resolution and metric parameters.
 
 * MAE      -- Perazzi et al., CVPR 2012                                  [16]
 * S_alpha  -- Fan et al., ICCV 2017            (alpha = 0.5)              [18]
@@ -283,9 +281,8 @@ def fmeasure_curve(pred, gt, n_thr=256, beta=0.3):
 class SODMetrics:
     """Accumulate dataset-level means of MAE / S_alpha / E_phi / F_beta^w.
 
-    The adaptive E-measure and the max-F across thresholds are the values
-    reported in the COD literature; ``wfm`` is reported at ``beta = 0.3`` by
-    convention (``F_beta^w``).
+    E uses an adaptive threshold. Weighted F uses beta=0.3 for compatibility
+    with the existing results. Set beta_w=1 for the reference default.
     """
 
     def __init__(self, beta_w=0.3):

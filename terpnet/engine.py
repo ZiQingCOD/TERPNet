@@ -1,35 +1,21 @@
-"""Training / evaluation engine.
-
-Protocol of Section 3.1: Adam, cosine annealing ``1e-4 -> 1e-5``, batch 36,
-100 epochs, 352x352.  Beyond that protocol the engine provides:
-
-* ``--seeds``        repeated runs with recorded seed-level variance;
-* ``val_split``      checkpoint selection on a held-out slice instead of the
-                     test set (the reported run selected nothing, which is a
-                     reviewer objection in itself);
-* ``ema``            exponential moving average of the weights (cheap variance
-                     reduction, common in the COD SOTA table);
-* ``--deterministic`` cuDNN determinism for bit-reproducible reruns.
-"""
+"""Training, checkpoint selection and aligned test-time augmentation."""
 
 from __future__ import annotations
 
 import csv
 import json
+from dataclasses import asdict
 import os
 import random
 import time
-from dataclasses import asdict
-from typing import Dict, List, Optional
 
 import numpy as np
 import torch
-import torch.nn.functional as F
-from torch.utils.data import DataLoader, Subset
+from torch.utils.data import DataLoader
 
-from .backbone import gradient_label
-from .data import CODList, TrainCfg, build_list, discover_pairs, eval_transform
+from .data import CODList, TrainCfg, build_list, discover_pairs
 from .losses import TERPNetLoss
+from .splits import filter_training
 from .metrics import SODMetrics
 from .terpnet import TERPNet
 
@@ -50,9 +36,21 @@ def set_seed(seed: int, deterministic=False):
 
 def build_model(cfg: dict, device="cpu"):
     from .terpnet import TERPNetConfig
-    keys = set(TERPNetConfig.__dataclass_fields__)
-    tcfg = TERPNetConfig(**{k: v for k, v in cfg.get("model", {}).items() if k in keys})
+    tcfg = TERPNetConfig(**cfg.get("model", {}))
     return TERPNet(tcfg).to(device)
+
+
+def load_evaluation_weights(model, path):
+    """Prevent a silent train/test operator change even when tensor shapes agree."""
+    from .terpnet import TERPNetConfig
+    state = torch.load(path, map_location="cpu", weights_only=True)
+    if "cfg" in state:
+        stored = TERPNetConfig(**state["cfg"]["model"])
+        if json.dumps(asdict(stored), sort_keys=True) != json.dumps(asdict(model.cfg), sort_keys=True):
+            raise ValueError("Evaluation model configuration differs from checkpoint")
+    key = "ema" if "ema" in state else "model"
+    model.load_state_dict(state[key])
+    return key, state.get("epoch")
 
 
 def count_params(model):
@@ -66,7 +64,25 @@ class Trainer:
         self.dev = torch.device(device)
         self.out = out_dir
         os.makedirs(out_dir, exist_ok=True)
-        self.model = build_model(cfg, self.dev)
+        if cfg.get("train", {}).get("paired_init"):
+            # A missing TEM would otherwise shift the RNG stream for the
+            # coarse head, RAPM and decoder. Keep every shared tensor identical.
+            full = {**cfg["model"], "use_tem": True, "use_rapm": True,
+                    "use_git": True, "git_interleave": True, "rapm_mode": "insert"}
+            with torch.random.fork_rng(devices=[]):
+                reference = build_model({"model": full}).state_dict()
+            self.model = build_model(cfg)
+            current = self.model.state_dict()
+            current.update({k: v for k, v in reference.items()
+                            if k in current and current[k].shape == v.shape})
+            self.model.load_state_dict(current)
+            self.model.to(self.dev)
+            del reference, current
+        else:
+            self.model = build_model(cfg, self.dev)
+        if cfg.get("train", {}).get("backbone_weights"):
+            from .backbone import load_imagenet_weights
+            load_imagenet_weights(self.model.sem, cfg["train"]["backbone_weights"])
         self.ema = None
         if cfg.get("train", {}).get("ema"):
             import copy
@@ -103,7 +119,7 @@ class Trainer:
             return (ep + 1) / self.warmup
         prog = (ep - self.warmup) / max(1, self.epochs - self.warmup)
         eta_min = t.get("lr_min", 1e-5) / max(1e-12, t.get("lr", 1e-4))
-        return eta_min + (1 - eta_min) * 0.5 * (1 + np.cos(np.pi * min(1.0, prog)))
+        return eta_min + (1 - eta_min) * 0.5 * (1 + float(np.cos(np.pi * min(1.0, prog))))
 
     def _log_init(self):
         if not os.path.exists(self.log_path):
@@ -133,7 +149,12 @@ class Trainer:
         n = 0
         for x, y, _ in loader:
             x, y = x.to(self.dev, non_blocking=True), y.to(self.dev, non_blocking=True)
-            g = gradient_label(y)
+            scales = self.cfg.get("data", {}).get("multi_scale")
+            if scales:
+                side = random.choice(scales)
+                x = torch.nn.functional.interpolate(x, (side, side), mode="bilinear", align_corners=False)
+                y = torch.nn.functional.interpolate(y, (side, side), mode="nearest")
+            g = self.model.grad_label(y) if self.crit.grad_w else None
             with torch.autocast(device_type=self.dev.type, enabled=self.amp):
                 out = self.model(x)
                 res = self.crit(out, y, g)
@@ -155,21 +176,8 @@ class Trainer:
     @torch.no_grad()
     def validate(self, loader):
         model = self.ema if self.ema is not None else self.model
-        model.eval()
-        m = SODMetrics()
-        for x, y, _ in loader:
-            if x.dim() == 5:                      # flip-TTA
-                x = x.flatten(0, 1)
-                logits = self.model(x)["logits"].float()
-                logits = (logits.view(-1, 3, *logits.shape[-2:])).mean(1, keepdim=True)
-            else:
-                logits = self.model(x.to(self.dev))["logits"].float().cpu()
-            prob = torch.sigmoid(logits)[:, 0].numpy()
-            for p, g in zip(prob, y[:, 0].numpy()):
-                m.step(p, g)
-        return m.get()
+        return evaluate(model, loader, self.dev)
 
-    # ------------------------------------------------------------------ #
     def run(self, train_loader, val_loader=None, max_epochs=None,
             resume=False, save_every=1):
         ep_total = max_epochs or self.epochs
@@ -177,14 +185,28 @@ class Trainer:
         ckpt = os.path.join(self.out, "last.pth")
         if resume and os.path.exists(ckpt):
             sd = torch.load(ckpt, map_location=self.dev, weights_only=False)
+            if sd.get("cfg") != self.cfg:
+                raise ValueError("Resume requires the same model, data and training configuration")
             self.model.load_state_dict(sd["model"])
+            self.best = sd.get("best", self.best)
+            if self.ema is not None:
+                self.ema.load_state_dict(sd["ema"])
+            if self.amp and "scaler" in sd:
+                self.scaler.load_state_dict(sd["scaler"])
             if "opt" in sd:
                 self.opt.load_state_dict(sd["opt"])
             if "sched" in sd:
                 self.sched.load_state_dict(sd["sched"])
             start_ep = int(sd.get("epoch", -1)) + 1
             print(f"[resume] {ckpt}: continuing at epoch {start_ep}", flush=True)
+        if start_ep > ep_total:
+            raise ValueError("Cannot rewind a checkpoint in place")
         for ep in range(start_ep, ep_total):
+            if getattr(train_loader, "generator", None) is not None:
+                # Make data order independent of model size and epoch restarts.
+                seed = self.cfg.get("seed", 0) + ep
+                train_loader.generator.manual_seed(seed)
+                set_seed(seed)
             t0 = time.time()
             tr = self.train_epoch(train_loader, ep)
             val = self.validate(val_loader) if val_loader is not None else {}
@@ -192,7 +214,7 @@ class Trainer:
             if val and score > self.best["score"]:
                 self.best = {"score": score, "epoch": ep, **{k: v for k, v in val.items()}}
                 self.save("best.pth", ep)
-            if save_every and (ep + 1) % save_every == 0:
+            if ep + 1 == ep_total or (save_every and (ep + 1) % save_every == 0):
                 self.save("last.pth", ep, with_opt=True)
             self._log([ep, self.opt.param_groups[0]["lr"], tr["total"], tr["seg"],
                        tr["grad"], val.get("S_alpha", ""), val.get("E_phi", ""),
@@ -201,7 +223,6 @@ class Trainer:
             print(f"[{ep:03d}] loss={tr['total']:.4f} "
                   f"{' '.join(f'{k}={v:.4f}' for k, v in val.items() if k != 'n')} "
                   f"({time.time() - t0:.0f}s)", flush=True)
-        self.save("last.pth", ep_total - 1)
         return self.best
 
     # ------------------------------------------------------------------ #
@@ -214,6 +235,7 @@ class Trainer:
         if with_opt:
             sd["opt"] = self.opt.state_dict()
             sd["sched"] = self.sched.state_dict()
+            sd["scaler"] = self.scaler.state_dict()
         path = os.path.join(self.out, name)
         tmp = path + ".tmp"
         torch.save(sd, tmp)
@@ -221,32 +243,49 @@ class Trainer:
 
     def load(self, path, use_ema=True):
         sd = torch.load(path, map_location=self.dev, weights_only=False)
-        key = "ema" if (use_ema and "ema" in sd) else "model"
-        (self.ema if key == "ema" else self.model).load_state_dict(sd[key])
+        self.model.load_state_dict(sd["model"])
+        if self.ema is not None:
+            self.ema.load_state_dict(sd["ema"] if use_ema and "ema" in sd else sd["model"])
+        elif use_ema and "ema" in sd:
+            self.model.load_state_dict(sd["ema"])
         return sd
 
 
 # --------------------------------------------------------------------------- #
-@torch.no_grad()
+def predict_logits(model, x):
+    """Undo flips on the prediction grid before averaging the three logits."""
+    if x.ndim == 4:
+        return model(x)["logits"].float()
+    if x.ndim != 5 or x.shape[1] != 3:
+        raise ValueError("Expected BCHW or B x (original, horizontal, vertical) x CHW")
+    y = model(x.flatten(0, 1))["logits"].float().unflatten(0, (x.size(0), 3))
+    return (y[:, 0] + y[:, 1].flip(-1) + y[:, 2].flip(-2)) / 3
+
+
+@torch.inference_mode()
 def evaluate(model, loader, device="cpu", tta=False):
     model.eval()
     m = SODMetrics()
     for x, y, _ in loader:
-        if tta:
-            x = x.to(device).flatten(0, 1) if x.dim() == 5 else x.to(device)
-            logits = model(x)["logits"].float()
-            if logits.shape[0] != y.shape[0]:
-                logits = logits.view(-1, 3, *logits.shape[-2:]).mean(1, keepdim=True)
-            logits = logits.cpu()
-        else:
-            logits = model(x.to(device))["logits"].float().cpu()
+        if tta and x.ndim == 4:
+            x = torch.stack((x, x.flip(-1), x.flip(-2)), dim=1)
+        logits = predict_logits(model, x.to(device)).cpu()
         prob = torch.sigmoid(logits)[:, 0].numpy()
         for p, g in zip(prob, y[:, 0].numpy()):
             m.step(p, g)
     return m.get()
 
 
-def make_loaders(cfg: dict, seed=0):
+def test_pairs(d, split):
+    if split in d.get("test_splits", {}):
+        sp = d["test_splits"][split]
+        return discover_pairs(sp["imgs"], sp["gts"])
+    if "test_imgs" in d:
+        return discover_pairs(d["test_imgs"], d["test_gts"])
+    return build_list(d["root"], split)
+
+
+def make_loaders(cfg: dict, seed=0, val_split=0.0):
     d = cfg["data"]
     tcfg = TrainCfg(size=d.get("size", 352),
                     multi_scale=tuple(d.get("multi_scale", ())),
@@ -255,32 +294,44 @@ def make_loaders(cfg: dict, seed=0):
                     scale_range=tuple(d.get("scale_range", (0.75, 1.25))))
     train_pairs = discover_pairs(d["train_imgs"], d["train_gts"]) if "train_imgs" in d \
         else build_list(d["root"], "train")
-    ds_tr = CODList(train_pairs, train=True, cfg=tcfg)
-
-    val_loader = None
+    if not 0 <= val_split < 1 or (val_split and d.get("val_imgs")):
+        raise ValueError("Use a validation fraction in [0,1) or an explicit validation set")
+    val_loader, vp = None, []
     if d.get("val_imgs"):
         vp = discover_pairs(d["val_imgs"], d["val_gts"])
+    exclusions = []
+    if d.get("exclude_duplicates"):
+        tests = {k: test_pairs(d, k) for k in d["exclude_duplicates"]}
+        if vp:
+            tests["validation"] = vp
+        train_pairs, exclusions = filter_training(train_pairs, tests)
+    if val_split:
+        k = int(len(train_pairs) * val_split)
+        if k == 0:
+            raise ValueError("Validation fraction yields zero images")
+        pairs = train_pairs.copy()
+        random.Random(seed).shuffle(pairs)
+        vp, train_pairs = pairs[:k], pairs[k:]
+    if not train_pairs:
+        raise ValueError("No training images after filtering")
+    ds_tr = CODList(train_pairs, train=True, cfg=tcfg)
+    ds_tr.exclusions = exclusions
+    if vp:
         val_loader = DataLoader(CODList(vp, size=d.get("size", 352)),
                                 batch_size=d.get("eval_batch", 1), shuffle=False,
                                 num_workers=d.get("workers", 4))
     bs = cfg.get("train", {}).get("batch_size", 36)
     nw = d.get("workers", 4)
     tr_loader = DataLoader(ds_tr, batch_size=bs, shuffle=True,
-                           num_workers=nw, drop_last=len(ds_tr) >= bs,
+                           num_workers=nw, drop_last=cfg.get("train", {}).get("drop_last", False),
                            pin_memory=torch.cuda.is_available(),
-                           persistent_workers=nw > 0)
+                           generator=torch.Generator().manual_seed(seed))
     return tr_loader, val_loader
 
 
 def make_test_loader(cfg: dict, split: str):
     d = cfg["data"]
-    if "test_splits" in d and split in d["test_splits"]:
-        sp = d["test_splits"][split]
-        pairs = discover_pairs(sp["imgs"], sp["gts"])
-    elif "test_imgs" in d:
-        pairs = discover_pairs(d["test_imgs"], d["test_gts"])
-    else:
-        pairs = build_list(d["root"], split)
+    pairs = test_pairs(d, split)
     return DataLoader(CODList(pairs, size=d.get("size", 352),
                               flip_tta=bool(d.get("tta", False))),
                       batch_size=d.get("eval_batch", 1), shuffle=False,

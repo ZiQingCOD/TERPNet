@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "If you use this code, please cite the paper below."
+message: "If you use this code, please cite this software and its commit."
 title: "TERPNet: Insertion-Based Reverse Attention for Texture-Semantic Fusion in Camouflaged Object Detection"
 authors:
   - family-names: "Li"
@@ -8,11 +8,9 @@ authors:
     given-names: "Dongju"
   - family-names: "Han"
     given-names: "Chunyu"
-year: 2026
-journal: "The Visual Computer"
 type: software
 license: MIT
-repository-code: "https://github.com/Ziqing-shit/TERPNet"
+repository-code: "https://github.com/ZiQingCOD/TERPNet"
 keywords:
   - camouflaged object detection
   - reverse attention

@@ -22,7 +22,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from terpnet.engine import build_model, make_test_loader   # noqa: E402
+from terpnet.engine import build_model, make_test_loader, predict_logits, load_evaluation_weights   # noqa: E402
 
 
 def main():
@@ -31,14 +31,14 @@ def main():
     ap.add_argument("--ckpt", required=True)
     ap.add_argument("--split", default="COD10K")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "mps")
+    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--tta", action="store_true")
     a = ap.parse_args()
 
     cfg = json.load(open(a.cfg))
+    cfg["data"]["tta"] = a.tta or cfg["data"].get("tta", False)
     model = build_model(cfg, a.device)
-    sd = torch.load(a.ckpt, map_location=a.device, weights_only=False)
-    model.load_state_dict(sd.get("ema", sd["model"]) if "ema" in sd else sd["model"])
+    load_evaluation_weights(model, a.ckpt)
     model.eval()
     os.makedirs(a.out, exist_ok=True)
 
@@ -46,16 +46,11 @@ def main():
     n = 0
     with torch.no_grad():
         for x, _y, names in loader:
-            if x.dim() == 5:                       # flip-TTA batch
-                b, t = x.shape[:2]
-                logits = model(x.flatten(0, 1).to(a.device))["logits"].float()
-                logits = logits.view(b, t, *logits.shape[-2:]).mean(1, keepdim=True)
-            else:
-                logits = model(x.to(a.device))["logits"].float().cpu()
+            logits = predict_logits(model, x.to(a.device)).cpu()
             prob = torch.sigmoid(logits)[:, 0].numpy()
             for p, name in zip(prob, names):
                 stem = os.path.splitext(os.path.basename(name))[0]
-                Image.fromarray((p * 255).round().astype(np.uint8), mode="L").save(
+                Image.fromarray((p * 255).round().astype(np.uint8)).save(
                     os.path.join(a.out, stem + ".png"))
                 n += 1
     print(f"[predict] {n} maps -> {a.out}")

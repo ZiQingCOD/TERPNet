@@ -1,6 +1,6 @@
 """Train TERPNet.
 
-    python tools/train.py --cfg configs/v1_terpnet_cod10k.json --seed 0 \
+    python tools/train.py --cfg configs/terpnet_cod.json --seed 0 \
         --out runs/v1_s0 --val-split 0.1
 
 If ``--val-split > 0`` the training list is randomly split and the checkpoint is
@@ -14,13 +14,18 @@ import argparse
 import json
 import os
 import sys
+from pathlib import Path
+
+# Running a file directly would shadow the standard library profile module
+# during the optimizer's lazy import of cProfile.
+if (__name__ == "__main__" and not __package__
+        and Path(sys.path[0]).resolve() == Path(__file__).resolve().parent):
+    sys.path.pop(0)
 
 import torch
-from torch.utils.data import DataLoader, Subset
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from terpnet.data import CODList, TrainCfg                     # noqa: E402
 from terpnet.engine import Trainer, count_params, set_seed     # noqa: E402
 
 
@@ -47,6 +52,7 @@ def main():
 
     cfg = json.load(open(a.cfg))
     out = a.out or f"runs/{os.path.splitext(os.path.basename(a.cfg))[0]}_s{a.seed}"
+    cfg.update(seed=a.seed, val_split=a.val_split)
     set_seed(a.seed, a.deterministic)
     tr = Trainer(cfg, device=a.device, out_dir=out)
     print(f"[cfg] {a.cfg}  params={count_params(tr.model)/1e6:.2f}M  dev={a.device}")
@@ -55,8 +61,7 @@ def main():
         for x, y, _ in synthetic_batches(2, size=cfg["data"].get("size", 352),
                                         dev=a.device):
             tr.model.train()
-            from terpnet.backbone import gradient_label
-            res = tr.crit(tr.model(x), y, gradient_label(y))
+            res = tr.crit(tr.model(x), y, tr.model.grad_label(y))
             tr.opt.zero_grad(set_to_none=True)
             res["loss"].backward()
             tr.opt.step()
@@ -65,21 +70,13 @@ def main():
         return
 
     from terpnet.engine import make_loaders
-    tr_loader, _ = make_loaders(cfg, seed=a.seed)
-    val_loader = None
-    if a.val_split > 0:
-        n = len(tr_loader.dataset)
-        idx = torch.randperm(n, generator=torch.Generator().manual_seed(a.seed)).tolist()
-        k = int(n * a.val_split)
-        val_ds = Subset(tr_loader.dataset, idx[:k])
-        train_ds = Subset(tr_loader.dataset, idx[k:])
-        tr_loader = DataLoader(train_ds, batch_size=cfg["train"]["batch_size"],
-                               shuffle=True, num_workers=cfg["data"].get("workers", 4),
-                               drop_last=True, pin_memory=True)
-        # validation uses deterministic resize, no augmentation
-        cfg_v = json.loads(json.dumps(cfg))
-        tr_loader.dataset.dataset.train = False      # type: ignore[attr-defined]
-        val_loader = DataLoader(val_ds, batch_size=1, shuffle=False, num_workers=2)
+    tr_loader, val_loader = make_loaders(cfg, seed=a.seed, val_split=a.val_split)
+    audit = dict(train=len(tr_loader.dataset),
+                 validation=len(val_loader.dataset) if val_loader else 0,
+                 exclusions=tr_loader.dataset.exclusions)
+    with open(os.path.join(out, "split.json"), "w") as f:
+        json.dump(audit, f, indent=2)
+    print(f"[data] train={audit['train']} val={audit['validation']} removed={len(audit['exclusions'])}")
 
     best = tr.run(tr_loader, val_loader, max_epochs=a.epochs,
                   resume=a.resume, save_every=1)

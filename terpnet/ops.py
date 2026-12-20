@@ -100,9 +100,8 @@ def grouped_insert(groups, r: torch.Tensor, mode: str = "insert"):
     """``U <- GC({T_1, R}, ..., {T_m, R})``.
 
     ``R`` (1 channel) is *appended to every group* instead of being multiplied
-    into the candidate features.  This keeps the guidance signal additive and
-    directly accessible to the following convolution, which is the mechanism the
-    paper credits for avoiding cumulative multiplicative error.
+    into the candidate features.  All copies of R are identical.
+    See deploy.fold_response for the equivalent dense single-copy convolution.
     """
     assert r.shape[1] == 1, "R^G is a single-channel response map"
     outs = []
@@ -113,6 +112,11 @@ def grouped_insert(groups, r: torch.Tensor, mode: str = "insert"):
             # Eq. (4): the response becomes one extra channel of the group.
             outs.append(g)
             outs.append(r)
+        elif mode == "multiply_matched":
+            # Append a linear summary, so the gate has the same convolution
+            # width without access to an independent copy of the response.
+            gated = g * r
+            outs.extend((gated, gated.mean(dim=1, keepdim=True)))
         elif mode == "multiply":
             # Baseline used by multiplicative reverse attention (PraNet-style):
             # the response gates the group and adds no channel.
@@ -123,7 +127,6 @@ def grouped_insert(groups, r: torch.Tensor, mode: str = "insert"):
         else:
             raise ValueError(f"unknown insertion mode: {mode}")
     if mode == "concat_tail":
-        r = F.interpolate(r, size=outs[0].shape[-2:], mode="bilinear", align_corners=False)
         return torch.cat(outs + [r], dim=1)
     return torch.cat(outs, dim=1)
 
@@ -135,7 +138,7 @@ class SplitConcat(nn.Module):
         super().__init__()
         self.m = m
         self.mode = mode
-        extra = {"insert": m, "multiply": 0, "concat_tail": 1}[mode]
+        extra = {"insert": m, "multiply_matched": m, "multiply": 0, "concat_tail": 1}[mode]
         self.fuse = ConvBR(ch + extra, ch, k)
 
     def forward(self, t, r):

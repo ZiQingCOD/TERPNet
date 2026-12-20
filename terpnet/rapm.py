@@ -8,11 +8,9 @@ Three sub-blocks, exactly as Figure 3:
 3. **Residual refinement** ``R_{i+1} = R_1 + T_{i+1}``, ``C^G = R_{i+1} + P^G``
                                                                          (Eq. 5)
 
-Rationale: the guidance signal ``R_1`` is **inserted**
-between channel groups instead of being multiplied onto the candidate features.
-Multiplication couples every channel to the same scalar gate and compounds the
-coarse prediction's errors across stages; insertion keeps the guidance additive
-and gives the following 3x3 convolution an independent channel to attend to.
+This design adapts the group guidance pattern of SINet-V2 (Fan et al.,
+2022) to the texture stream. With a dense fusion convolution the repeated
+response channels can be folded into a single channel at evaluation time.
 
 ``R_1`` is computed once per stage-group from the *same* coarse prediction
 ``P^G``, so the reverse response does not drift (``R_{i+1}`` is a *readout*, not

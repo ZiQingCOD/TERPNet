@@ -109,8 +109,7 @@ def _color_jitter(img, b, c, s, h):
 
 def train_transform(img, gt, cfg: TrainCfg):
     size = cfg.size
-    if cfg.multi_scale:
-        size = random.choice(list(cfg.multi_scale))
+    # Batch-level scales are selected in the engine, after collation.
     s = random.uniform(*cfg.scale_range)
     h, w = img.shape[:2]
     nh, nw = max(size, int(round(h * s))), max(size, int(round(w * s)))
@@ -170,11 +169,13 @@ def discover_pairs(img_dir: str, mask_dir: str) -> List[Tuple[str, str]]:
 
 def build_list(root: str, split: str) -> List[Tuple[str, str]]:
     """Resolve the standard COD release layout to a list of pairs."""
-    tr_img = os.path.join(root, "TrainDataset", "Imgs")
-    tr_gt = os.path.join(root, "TrainDataset", "GT")
+    tr = "TrainDataset" if os.path.isdir(os.path.join(root, "TrainDataset")) else "Train"
+    tr_img = os.path.join(root, tr, "Imgs")
+    tr_gt = os.path.join(root, tr, "GT")
     if split.lower() in ("train", "trainset"):
         return discover_pairs(tr_img, tr_gt)
-    te = os.path.join(root, "TestDataset", split)
+    te = "TestDataset" if os.path.isdir(os.path.join(root, "TestDataset")) else "Test"
+    te = os.path.join(root, te, split)
     return discover_pairs(os.path.join(te, "Imgs"), os.path.join(te, "GT"))
 
 

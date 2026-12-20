@@ -1,31 +1,8 @@
-"""Controlled probe of the RAPM operator, without any benchmark data.
+"""Synthetic operator diagnostic using matched controls and a stride-8 coarse map.
 
-The paper states that inserting the reverse-attention response between channel groups
-should be more robust than multiplying it onto the features, and that it does not
-report the comparison. This script supplies a controlled, fully reproducible probe:
-
-1. a synthetic camouflage task is generated procedurally (object = a textured region
-   whose statistics are copied from the background, so the task requires local texture
-   discrimination rather than colour matching);
-2. the same architecture is trained with ``rapm_mode = insert`` and ``rapm_mode =
-   multiply`` under identical seeds, budgets and augmentation;
-3. both models are evaluated under four conditions of the coarse prediction *P^G*:
-
-   * ``clean``      the learned coarse head, as at training time;
-   * ``flat``       P^G replaced by a constant map (no localization information);
-   * ``shift``      P^G spatially shifted by 8 px (mislocalized);
-   * ``invert``     P^G with its sign flipped (systematically wrong).
-
-   The hypothesis is that the multiplicative gate degrades faster than the additive
-   channel when the coarse prediction is corrupted, because a wrong gate suppresses
-   every channel at the affected location.
-
-Usage
------
-    python tools/synthetic_probe.py --seeds 2 --epochs 12 --n-train 600 --size 96
-
-It prints a Markdown table and writes ``synthetic_probe.json``. No benchmark dataset is
-read; a full run takes a few minutes on a laptop CPU.
+"shift" is a circular shift of one cell in both spatial dimensions (eight
+input pixels along each axis). "flat" sets logits to zero, "invert" negates
+them. This is a stress test. It does not estimate benchmark accuracy.
 """
 
 from __future__ import annotations
@@ -35,6 +12,13 @@ import json
 import os
 import sys
 import time
+from pathlib import Path
+
+# Running a file directly would shadow the standard library profile module
+# during the optimizer's lazy import of cProfile.
+if (__name__ == "__main__" and not __package__
+        and Path(sys.path[0]).resolve() == Path(__file__).resolve().parent):
+    sys.path.pop(0)
 
 import numpy as np
 import torch
@@ -43,7 +27,6 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from terpnet.backbone import gradient_label          # noqa: E402
 from terpnet.engine import build_model, set_seed     # noqa: E402
 from terpnet.losses import TERPNetLoss, weighted_bce  # noqa: E402
 from terpnet.metrics import SODMetrics               # noqa: E402
@@ -132,7 +115,7 @@ def patch_coarse(model, mode):
         if mode == "flat":
             return torch.zeros_like(out)
         if mode == "shift":
-            return torch.roll(out, shifts=8, dims=1).roll(shifts=8, dims=2)
+            return torch.roll(out, shifts=(1, 1), dims=(-2, -1))
         if mode == "invert":
             return -out
         raise ValueError(mode)
@@ -149,14 +132,15 @@ def train_one(cfg, x, y, seeds, epochs, bs, dev):
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs, eta_min=1e-5)
     crit = TERPNetLoss(grad_weight=cfg["train"].get("grad_weight", 1.0))
     n = x.shape[0]
+    order = torch.Generator().manual_seed(seeds)
     for ep in range(epochs):
-        perm = torch.randperm(n)
+        perm = torch.randperm(n, generator=order)
         model.train()
         for i in range(0, n - bs + 1, bs):
             idx = perm[i:i + bs]
             xb, yb = x[idx].to(dev), y[idx].to(dev)
             out = model(xb)
-            res = crit(out, yb, gradient_label(yb))
+            res = crit(out, yb, model.grad_label(yb))
             # The probe needs an informative coarse prediction to corrupt; the coarse
             # head therefore receives an auxiliary BCE here. The paper's model does
             # not use this term.
@@ -206,11 +190,13 @@ def main():
     ap.add_argument("--bs", type=int, default=8)
     ap.add_argument("--seeds", type=int, default=2)
     ap.add_argument("--device", default="cpu")
-    ap.add_argument("--variants", default="insert,multiply,plain_fusion",
-                    help="comma-separated subset of insert,multiply,plain_fusion")
+    ap.add_argument("--variants", default="insert,multiply_matched,contiguous",
+                    help="insert,multiply_matched,contiguous,multiply,plain_fusion")
     ap.add_argument("--out", default="synthetic_probe.json")
     a = ap.parse_args()
 
+    if a.size % 8 or a.n_train < a.bs or min(a.bs, a.epochs, a.seeds, a.n_val) < 1:
+        ap.error("Use a multiple of 8 for size, positive counts and at least one batch")
     cfg = json.load(open(a.cfg))
     cfg["data"] = {"size": a.size}
     x, y = make_set(a.n_train, a.size, seed=1000)
@@ -220,7 +206,9 @@ def main():
     VARIANTS = {
         "insert":       {},                                   # the paper's model
         "multiply":     {"rapm_mode": "multiply"},            # multiplicative gate
-        "plain_fusion": {"use_git": False},                   # concat instead of interleaving
+        "plain_fusion": {"use_git": False},                 # whole-module control
+        "multiply_matched": {"rapm_mode": "multiply_matched"},
+        "contiguous": {"git_interleave": False},
     }
     names = [v.strip() for v in a.variants.split(",")] if a.variants else list(VARIANTS)
     cfgs = {}
