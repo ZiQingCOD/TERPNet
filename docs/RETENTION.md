@@ -98,3 +98,28 @@ reprojection**, no projection beyond centering, fixed s and the matched
 multiplication endpoint are separate from independent training. The
 unprojected control is expected to lose the gain and absolute mass constraints.
 The per-image NPZ files contain names, columns and arrays of shape N × 3 × K.
+
+After training and evaluation, verify and aggregate all files. Time the trained
+networks when no other model job is running on the accelerator.
+
+```bash
+python -m experiments.retention_stats --runs "$RUN/runs" --eval "$RUN/eval" --manifest "$RUN/cache/manifest.json" --out "$RUN/summary"
+python -m experiments.retention_latency --runs "$RUN/runs" --out "$RUN/latency.json" --device "$DEVICE"
+python -m experiments.retention_calibrate --runs "$RUN/runs" --eval "$RUN/eval" --cache "$RUN/cache" --out "$RUN/calibration" --device "$DEVICE"
+```
+
+The statistics command checks the source hashes, checkpoint identities, split,
+paired input order, first gradients, final parameter changes, file digests,
+image order and reported means. Inspect `audit.failed_tables` and `audit.maxima`
+in statistics.json before interpreting the constraints. A zero failure count
+concerns the projected and constant rules only. The unprojected stress test is
+reported separately. Latency includes synchronization on every forward, two
+independent schedules and 400 timed calls per arm per schedule. The reported
+operation count covers convolutions and linear layers only.
+
+A supplementary, exploratory intervention holds s at the model's mean predicted
+value over the 383 development images. It replaces only the four controller
+parameters in memory. NC4K masks never set this constant. The paired change
+is intervention minus intact, for local and uniform separately. This tests
+sensitivity to image conditioning without the potentially large average
+strength change caused by forcing 0.20. It is not a refit of a learned intercept.
