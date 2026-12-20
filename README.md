@@ -12,6 +12,14 @@ their predictions or training logs. No historical accuracy number is an expected
 The custom B4-scale encoder has an additional width multiplier. Training starts from random
 initialization unless a compatible state dictionary is provided.
 
+## Scale-adaptive fusion
+
+An optional foreground-area rule mixes reverse-guidance insertion and matched
+multiplication before one shared convolution. The [experiment guide](docs/SCALE.md)
+covers matched controls, training, fixed-weight interventions, four evaluation sets,
+external checkpoint scoring and separate full-network configurations. The original
+default is unchanged. This is an experimental variant with no assumed accuracy gain.
+
 ## Quick start
 
 Use Python 3.10+ and install PyTorch for your device. From the repository root run

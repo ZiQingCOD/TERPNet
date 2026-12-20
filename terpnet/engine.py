@@ -104,6 +104,7 @@ class Trainer:
             else torch.amp.GradScaler("cpu", enabled=False)
         self.crit = TERPNetLoss(grad_weight=t.get("grad_weight", 1.0),
                                 boundary_weight=t.get("boundary_weight", 0.0),
+                                coarse_weight=t.get("coarse_weight", 0.0),
                                 deep_supervision=cfg.get("model", {}).get(
                                     "deep_supervision", False))
         self.ema_decay = t.get("ema_decay", 0.999)

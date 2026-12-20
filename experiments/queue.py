@@ -22,6 +22,9 @@ VARIANTS = {
     "fus": ("op_plainfus", {"use_git": False}),
 }
 PAIRED = list(VARIANTS)[:6]
+SCALE = {"adaptive": "scale_adaptive", "fixed": "scale_fixed",
+         "insert_aux": "insert", "gate_aux": "multiply_matched"}
+
 SPLITS = ("CAMO", "COD10K", "NC4K")
 
 
@@ -30,7 +33,12 @@ def jobs(groups, seeds):
         yield "prof_b4", 0, {}
     for seed in seeds:
         for key in groups:
-            if key in VARIANTS:
+            if key in SCALE:
+                yield f"scale_{key}_s{seed}", seed, {
+                    "model": {"rapm_mode": SCALE[key], "use_tem": True, "use_rapm": True,
+                              "use_git": True, "git_interleave": True},
+                    "train": {"coarse_weight": 0.5}}
+            elif key in VARIANTS:
                 stem, options = VARIANTS[key]
                 yield f"{stem}_s{seed}", seed, {"model": options}
     if "thr" in groups:
@@ -99,7 +107,7 @@ def main():
     ap.add_argument("--data", type=Path)
     ap.add_argument("--out", type=Path, default=ROOT / "runs/end_to_end")
     ap.add_argument("--backbone-weights", type=Path)
-    ap.add_argument("--only", nargs="+", choices=[*VARIANTS, "prof", "thr"], default=PAIRED)
+    ap.add_argument("--only", nargs="+", choices=[*VARIANTS, *SCALE, "prof", "thr"], default=PAIRED)
     ap.add_argument("--seeds", nargs="+", type=int, default=list(range(8)))
     args = ap.parse_args()
     if len(set(args.seeds)) != len(args.seeds) or len(set(args.only)) != len(args.only):

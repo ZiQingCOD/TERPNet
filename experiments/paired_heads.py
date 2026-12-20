@@ -25,7 +25,7 @@ SPLITS = ("COD10K", "CAMO")
 
 class Probe(nn.Module):
     """Use the released modules on a shared, fixed pyramid. No test-time fitting."""
-    def __init__(self, arm):
+    def __init__(self, arm, *, rapm_mode=None):
         super().__init__()
         if arm not in ARMS:
             raise ValueError(arm)
@@ -34,7 +34,7 @@ class Probe(nn.Module):
                                   zip((32, 56, 160, 448), (cg, *channels)))
         self.coarse = CoarseHead(channels, mid=16)
         self.rapm = RAPMStream(cg, m=4, stages=3,
-                               mode="multiply_matched" if arm == "gate" else "insert")
+                               mode=rapm_mode or ("multiply_matched" if arm == "gate" else "insert"))
         self.ncd = NCD(channels, mid=32)
         self.edge = nn.Conv2d(cg, 1, 1)
         # Allocate in fixed order for identical initialization of every shared tensor.
@@ -47,13 +47,14 @@ class Probe(nn.Module):
 
     def forward(self, features, size):
         x, *sem = [p(f) for p, f in zip(self.proj, features)]
-        cg, _, _ = self.rapm(self.tem(x), self.coarse(*sem))
+        coarse = self.coarse(*sem)
+        cg, _, _ = self.rapm(self.tem(x), coarse)
         fused = (self.git(cg, sem) if self.git is not None else
                  [p(cg, f) for p, f in zip(self.plain, sem)])
         logits, _ = self.ncd(*fused)
         return dict(logits=F.interpolate(logits, (size, size), mode="bilinear",
                                          align_corners=False),
-                    texture=cg, texture_map=self.edge(cg))
+                    coarse=coarse, texture=cg, texture_map=self.edge(cg))
 
 
 def read_split(cache, name, meta):
@@ -77,7 +78,7 @@ def read_split(cache, name, meta):
 
 def train(net, train_data, seed, args):
     opt = torch.optim.Adam(net.parameters(), lr=1e-3)
-    criterion = TERPNetLoss(grad_weight=1.0)
+    criterion = TERPNetLoss(grad_weight=1.0, coarse_weight=getattr(args, "coarse_weight", 0.0))
     rng = torch.Generator().manual_seed(seed)
     n = len(train_data[0])
     history = []

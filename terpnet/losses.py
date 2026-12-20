@@ -67,8 +67,9 @@ class TERPNetLoss(nn.Module):
     """
 
     def __init__(self, grad_weight=1.0, boundary_weight=0.0,
-                 deep_supervision=False, seg_weight=1.0):
+                 deep_supervision=False, seg_weight=1.0, coarse_weight=0.0):
         super().__init__()
+        self.coarse_w = coarse_weight
         self.grad_w = grad_weight
         self.bnd_w = boundary_weight
         self.deep = deep_supervision
@@ -79,6 +80,13 @@ class TERPNetLoss(nn.Module):
         main = weighted_iou(out["logits"], gt) + weighted_bce(out["logits"], gt)
         loss = self.seg_w * main
         logs = {"seg": main.detach()}
+
+        if self.coarse_w:
+            coarse = out["coarse"]
+            target = F.interpolate(gt.float(), size=coarse.shape[-2:], mode="area")
+            bce = F.binary_cross_entropy_with_logits(coarse, target)
+            loss = loss + self.coarse_w * bce
+            logs["coarse"] = bce.detach()
 
         if self.deep and out.get("aux"):
             aux_l = 0.0

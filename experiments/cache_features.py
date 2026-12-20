@@ -24,6 +24,9 @@ def main():
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--batch", type=int, default=16)
+    ap.add_argument("--extra-tests", action="store_true",
+                    help="Also cache NC4K and CHAMELEON, excluding their repeats from training")
+    ap.add_argument("--reuse", type=Path, help="Reuse an existing verified base cache by copying its files")
     args = ap.parse_args()
     torch.set_num_threads(2)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -34,7 +37,15 @@ def main():
     info = dict(torch=str(torch.__version__), torchvision=str(tv_version),
                 device=args.device, weights=weights.url, size=224, splits={})
     sources = {}
-    for name, count in (("Train", 4040), ("COD10K", 2026), ("CAMO", 250)):
+    splits = [("Train", 4040), ("COD10K", 2026), ("CAMO", 250)]
+    if args.extra_tests:
+        splits.extend([("NC4K", 4121), ("CHAMELEON", 76)])
+    old = None
+    if args.reuse:
+        old = json.loads((args.reuse / "manifest.json").read_text())
+        if any(old[k] != info[k] for k in ("torch", "torchvision", "weights", "size", "device")):
+            raise ValueError("Incompatible source cache")
+    for name, count in splits:
         folder = args.data / ("Train" if name == "Train" else "Test/" + name)
         pairs = discover_pairs(str(folder / "Imgs"), str(folder / "GT"))
         if len(pairs) != count:
@@ -55,6 +66,20 @@ def main():
                           num_workers=args.workers, shuffle=False)
         dest = args.out / name
         dest.mkdir(exist_ok=True)
+        if old and name in old["splits"]:
+            import shutil
+            meta = dict(count=count, batches=len(data), sha256=digest.hexdigest())
+            if meta != old["splits"][name]:
+                raise ValueError(f"Source data differ for {name}")
+            names = []
+            for i in range(len(data)):
+                source = args.reuse / name / f"{i:04d}.pt"
+                names.extend(torch.load(source, weights_only=True, map_location="cpu")["names"])
+                shutil.copyfile(source, dest / source.name)
+            if names != [Path(ip).name for ip, _ in pairs]:
+                raise ValueError(f"Source cache order differs for {name}")
+            info["splits"][name] = meta
+            continue
         start = time.monotonic()
         for i, (x, y, names) in enumerate(data):
             x = x.to(args.device)
