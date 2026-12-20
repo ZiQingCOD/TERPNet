@@ -114,3 +114,21 @@ python -m experiments.scale_end_to_end --root runs/scale_full
 
 The full queue evaluates CAMO, COD10K and NC4K. It has a distinct model, training
 duration, input resolution and evaluation protocol. Report it separately.
+
+## Post hoc calibration diagnostic
+
+This optional sensitivity experiment follows inspection of the primary results.
+Freeze the eight adaptive checkpoints. Fit a nonnegative-slope least-squares line
+from coarse foreground mass to annotated area on the same filtered training
+images for each fitted head. Save those coefficients **before** loading NC4K.
+Clip the corrected fraction to [0, 1]. Replace only the scalar gate, leaving
+the reverse map and the trained convolutions unchanged. The intervention is
+evaluated on NC4K only. The per-image CSV keeps the original proxy and
+natural (uncorrected) gate for alignment. The recorded coefficients reconstruct
+the corrected gate. This is in-sample calibration, with no independent validation
+split. It is exploratory and does not modify the primary tests.
+
+```bash
+python -m experiments.scale_calibration --cache runs/scale_cache --runs runs/scale \
+  --out runs/calibration --device mps
+```

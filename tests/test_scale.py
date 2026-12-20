@@ -141,3 +141,18 @@ class Scale(unittest.TestCase):
             target.write_text(json.dumps(data))
             with self.assertRaises(ValueError):
                 collect(root, [0, 1])
+
+    def test_post_hoc_calibration(self):
+        from experiments.scale_calibration import adjust, fit_affine
+        self.assertEqual(fit_affine([0, 0], [.4, .6]), (0, .5))
+        self.assertEqual(fit_affine([0, 1], [1, 0]), (0, .5))
+        self.assertEqual(fit_affine([0, .5], [0, 1]), (2, 0))
+        with self.assertRaises(ValueError):
+            fit_affine([0], [1])
+        r = torch.linspace(0, 1, 64).view(4, 1, 4, 4)
+        gate = route_weight(r)
+        t = torch.zeros_like(r)
+        _, _, same = adjust(1, 0)(None, (t, r, gate))
+        torch.testing.assert_close(gate, same)
+        _, _, zeros = adjust(1, -2)(None, (t, r, gate))
+        torch.testing.assert_close(zeros, torch.zeros_like(gate))
