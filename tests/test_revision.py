@@ -177,3 +177,15 @@ class Pipeline(unittest.TestCase):
         np.testing.assert_allclose(holm([0.04, 0.005, 0.01]), [0.04, 0.015, 0.02])
         with self.assertRaises(ValueError):
             wilcoxon_exact([1, 2], [1])
+
+    def test_foreground_strata(self):
+        from experiments.area_diagnostic import area_bins, effects, BINS
+        bins = area_bins([0, .049, .05, .20, 1])
+        np.testing.assert_array_equal(bins, [0, 0, 1, 2, 2])
+        result = effects(np.array([[1, 3, 2, 3, 5], [2, 4, 3, 3, 5]]), bins)
+        self.assertEqual(result[BINS[0]]["values"], [2, 3])
+        self.assertEqual(result["large_minus_small"]["values"], [2, 1])
+        with self.assertRaises(ValueError):
+            area_bins([float("nan")])
+        with self.assertRaises(ValueError):
+            effects(np.ones((2, 4)), bins)

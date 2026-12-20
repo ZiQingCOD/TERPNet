@@ -17,6 +17,7 @@ python -m pip install torchvision
 python -m experiments.cache_features --data data/COD --device mps --out runs/features
 python -m experiments.paired_heads --cache runs/features --out runs/paired --device mps
 python -m experiments.paired_stats --runs runs/paired
+python -m experiments.area_diagnostic --cache runs/features --runs runs/paired
 python -m experiments.stress_heads --cache runs/features --runs runs/paired --device mps
 python -m experiments.stress_heads --cache runs/features --runs runs/paired --device mps --summarize
 ```
@@ -45,6 +46,11 @@ python -m experiments.stress_heads --cache runs/features --runs runs/paired --de
   ranks under sign symmetry, excluding zeros, averaging tied ranks, with Holm adjustment over
   those three comparisons. Other metrics and the TEM-by-GIT interaction are exploratory.
   Missing seeds and image mismatches stop aggregation.
+- The post hoc area diagnostic records foreground fractions in `fractions.csv` on the 224 × 224
+  binary evaluation grid. `area.json` groups images below 5%, from 5% to below 20% and
+  at least 20% by total annotated area. It includes each seed's full-minus-control differences
+  and the large-minus-small contrast with descriptive, unadjusted intervals. Interpret these
+  results as exploratory. The same seeds and encoder are used on both test sets.
 - `stress.json` compares post-training interventions on the same images. Flat sets coarse
   logits to zero. Shift uses circular displacement of one cell in **each** spatial direction,
   corresponding to eight input pixels along each axis. Invert negates logits. The contrast
