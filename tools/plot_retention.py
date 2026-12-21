@@ -64,6 +64,8 @@ def main():
         p.add_argument("--"+key, type=Path, required=key == "out")
     a = p.parse_args()
     a.out.mkdir(exist_ok=True, parents=True)
+    from tools.retention_diagram import diagram
+    diagram(a.out)
     if a.pilot:
         pilot(a.pilot, a.out)
     if a.examples:

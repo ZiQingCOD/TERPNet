@@ -143,3 +143,18 @@ The pilot table summarizes the earlier spatial fits at af265252e8. Its A
 and g columns refer to the original map, with corresponding shifted variants.
 These observations motivated the projection. The pilot uses a different
 resolution and loss and is excluded from the new paired analysis.
+
+### Monitoring and recovery
+
+```bash
+python -m experiments.retention_progress --runs "$RUN/runs" --eval "$RUN/eval"
+```
+
+This reads the existing records without loading the models. File counts indicate
+progress only. Run the statistics command for validation. If a training process
+has stopped, run the same training and evaluation commands with the same
+environment, data and output paths. Never run two trainers in one run directory.
+The trainer resumes the optimizer from the most recent three-epoch snapshot.
+One or two logged epochs after that snapshot may be replayed. Epoch-seeded
+permutations and flips are regenerated. GPU execution is not guaranteed to
+be identical on every backend.
