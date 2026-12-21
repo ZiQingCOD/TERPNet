@@ -158,3 +158,29 @@ The trainer resumes the optimizer from the most recent three-epoch snapshot.
 One or two logged epochs after that snapshot may be replayed. Epoch-seeded
 permutations and flips are regenerated. GPU execution is not guaranteed to
 be identical on every backend.
+
+## Completed paired study
+
+All 30 full-network fits finished 30 epochs each (102,600 optimizer updates).
+The NC4K Sα means at epoch 30 were 0.766668 for Local, 0.766675 for
+Uniform, 0.766922 for width-matched multiplication, 0.767138 for
+bare multiplication and 0.766143 for fixed strength. The planned Local
+minus Uniform contrast was -0.000006, with paired 95% t interval
+[-0.001371, 0.001358] and exact two-sided signed-rank
+p = 0.84375. Three of six pairs favored each arm. This provides
+no evidence of a consistent spatial advantage. It does not establish equivalence.
+
+The largest absolute same-input residuals were 1.19e-07
+for mean A, 1.33e-07 for mean gain and
+2.5e-07 for mean retained magnitude. These checks
+cover all constrained records and exclude the center-only stress test.
+The independent development-mean intervention is exploratory.
+
+* [Final scores by metric and seed](retention/final.csv) and [all checkpoints and interventions](retention/scores.csv)
+* [Contrasts and integrity audit](retention/statistics.json), [stage diagnostics](retention/moments.csv) and [controller calibration](retention/calibration.csv)
+* [Synchronized timing](retention/timing.csv) on Apple M1 Pro, mps, FP32, batch one,
+  PyTorch 2.15.0, 224 × 224. Two balanced schedules, 400 timed calls per arm per session.
+* [External context](retention/external.csv). The three DGNet checkpoints used
+  the same test arrays as the earlier spatial study. We rechecked all split
+  digests and scores. ESCNet values use released image maps with uncontrolled
+  upstream preprocessing. External models were not trained under this schedule.

@@ -19,6 +19,11 @@ image-level strength from spatial variation. It constrains the mean insertion
 coefficient, the texture multiplier and the retained absolute texture per stage.
 The controls include both bare and width-matched multiplicative attention.
 The new operator is optional. The default reference configuration is unchanged.
+[Completed study](docs/RETENTION.md#completed-paired-study) with 30 full fits.
+The constrained operator preserved the three same-input quantities within
+tolerance. NC4K Sα was 0.766668 versus 0.766675 for learned uniform
+recovery (six paired seeds, exact p = 0.84375). The study did
+not demonstrate an accuracy advantage for spatial redistribution.
 
 ## Local spatial reverse attention
 
