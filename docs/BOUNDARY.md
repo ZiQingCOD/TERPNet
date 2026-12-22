@@ -101,3 +101,13 @@ Interventions use changed minus intact. Each final benchmark has BF1, boundary_F
 Diagnostic tables include the correction magnitude within the true two-sided
 band and outside it. An empty region is assigned zero for these two diagnostics.
 The target masks are used only after forward inference to measure localization.
+
+To regenerate the vector and raster figures with Matplotlib:
+
+```bash
+python -m tools.plot_boundary --summary "$RUN/summary" --examples "$RUN/eval/seed_30/boundary/epoch_30/examples.npz" --out "$RUN/figures"
+```
+
+The cases are the first three NC4K names in the manifest. They show predictions
+with and without correction from the same checkpoint. The signed scale is fixed
+at −4 to +4 across images.
