@@ -123,3 +123,58 @@ The script rechecks each intact and disabled BF2 against the saved evaluation.
 ```bash
 python -m experiments.boundary_direction --cache "$RUN/cache" --runs "$RUN/runs" --eval "$RUN/eval" --out "$RUN/direction" --device "$DEVICE"
 ```
+
+## Completed experiment
+
+All 30 training runs finished, with 102,600 optimizer steps in total. We
+verified 90 separate checkpoints, 300 score files and 38,838 diagnostic rows.
+Across six paired seeds, mean BF2 was 0.48551 for Boundary and
+0.47486 for Uniform. The paired difference was +0.01066
+(95% t interval [+0.00116, +0.02015], two-sided exact
+signed-rank p = 0.03125, 6/6 positive pairs).
+The result supports a spatial effect relative to Uniform. The previous architecture and the variant with no band loss both scored higher on average.
+
+| Condition | Four-set BF2 | NC4K | COD10K | CAMO | CHAMELEON | Four-set Sα |
+|---|---:|---:|---:|---:|---:|---:|
+| Boundary | 0.48551 | 0.51200 | 0.45179 | 0.40560 | 0.57266 | 0.75152 |
+| Uniform | 0.47486 | 0.50182 | 0.43956 | 0.40064 | 0.55740 | 0.74949 |
+| Prior | 0.49186 | 0.51475 | 0.45277 | 0.41505 | 0.58486 | 0.75499 |
+| Auxiliary | 0.47771 | 0.50388 | 0.44192 | 0.39908 | 0.56596 | 0.74631 |
+| No band loss | 0.49242 | 0.51346 | 0.45551 | 0.41423 | 0.58648 | 0.75330 |
+
+At fixed weights the change in BF2 after replacing the gate by its matched
+scalar was -0.01455. Switching off correction
+changed BF2 by -0.01624. The largest absolute
+mismatch in mean correction magnitude was 8.94e-08
+for the scalar substitution and 8.94e-08 for the shift.
+These checks use the same fitted network on both sides.
+
+Median forward latency was 10.87 and 10.85 ms for Boundary and
+10.41 and 10.38 ms for Prior on Apple M1 Pro (mps, PyTorch
+2.15.0, FP32, batch one, 224 × 224). Each session includes 400 timed
+forward passes per model. The device-resident input excludes transfer,
+preprocessing and postprocessing.
+
+* [Per-seed scores](boundary/final.csv) and [paired statistics and audit](boundary/statistics.json)
+* [Training curves](boundary/training.csv) and [checkpoint and intervention scores](boundary/scores.csv)
+* [Correction diagnostics](boundary/diagnostics.csv) and [exploratory direction analysis](boundary/direction.csv)
+* [Latency summary](boundary/timing.csv) and [raw forward timings](boundary/latency.json)
+* [Earlier controls and external context](RETENTION.md#completed-paired-study) used different training protocols.
+
+### Sensitivity to weighting
+
+After seeing the six paired differences, we also computed the mean for
+equal weights per image and repeated the macro estimate leaving one benchmark
+or seed out at a time. These are [descriptive checks](boundary/sensitivity.json)
+on overlapping subsets. To reproduce them using the published tables, run
+`python -m experiments.boundary_sensitivity --summary docs/boundary`.
+
+### Direction of change
+
+In the exploratory analysis, mean BF2 was 0.46927 with the correction off,
+0.47280 for increases alone, 0.48190 for decreases alone and 0.48551 for
+both signs. The share of absolute change from increases ranged from 0.15%
+to 61.06% across seeds after averaging within each benchmark and then across
+benchmarks. Seeds 32 and 33 improved BF2 over the disabled branch while adding
+more incorrect than correct pixels at the 0.5 threshold. The direction and
+region effects cannot be inferred from the change in BF2 alone.

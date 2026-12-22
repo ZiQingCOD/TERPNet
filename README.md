@@ -18,6 +18,13 @@ initialization unless a compatible state dictionary is provided.
 with predicted contour support, a learned image-level amplitude and an
 absolute-magnitude-matched control. This is an optional experimental model.
 
+[Results for 30 full-network fits](docs/BOUNDARY.md#completed-experiment).
+Across six paired seeds, mean BF2 was 0.48551 for Boundary and
+0.47486 for Uniform. The paired difference was +0.01066
+(95% t interval [+0.00116, +0.02015], two-sided exact
+signed-rank p = 0.03125, 6/6 positive pairs).
+The result supports a spatial effect relative to Uniform. The previous architecture and the variant with no band loss both scored higher on average.
+
 ## Learned texture retention
 
 [The 224-pixel paired protocol](docs/RETENTION.md) separates the learned
