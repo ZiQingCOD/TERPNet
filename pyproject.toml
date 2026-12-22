@@ -17,4 +17,4 @@ metrics = ["scipy>=1.10"]
 experiments = ["scipy>=1.10", "torchvision>=0.19", "timm>=1.0"]
 
 [tool.setuptools]
-packages = ["terpnet"]
+packages = ["terpnet", "terpnet.boundary"]

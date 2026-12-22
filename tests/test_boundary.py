@@ -1,0 +1,85 @@
+"""Operator invariants and intervention checks without external weights."""
+import unittest
+
+import torch
+from torch.nn import functional as F
+
+from terpnet.boundary import ARMS, INTERVENTIONS, band, build, correction, high_pass
+from experiments.boundary_train import CONFIG, common_hash, criterion, initial_state, read
+
+
+class BoundaryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        torch.set_num_threads(2)
+
+    def test_band(self):
+        mask = torch.zeros(1, 1, 9, 9)
+        for v in [mask, 1-mask]:
+            self.assertEqual(band(v).sum().item(), 0)
+            self.assertEqual(high_pass(v).abs().sum().item(), 0)
+        mask[..., 4:] = 1
+        expected = torch.zeros_like(mask)
+        expected[..., 2:6] = 1
+        torch.testing.assert_close(band(mask), expected)
+        torch.testing.assert_close(band(1-mask), expected)
+
+    def test_matched_interventions(self):
+        torch.manual_seed(17)
+        e = torch.rand(5, 1, 21, 35, dtype=torch.double)
+        u = torch.randn_like(e).tanh()
+        u[0] = 0
+        e[1] = 0
+        e[2] = 1
+        s = torch.linspace(.1, 4, len(e)).view(-1, 1, 1, 1).double()
+        normal = correction(e, u, s, "boundary")
+        torch.testing.assert_close(normal, e*u*s)
+        torch.testing.assert_close(correction(e, u, s, "fixed"), 2*e*u)
+        for mode in ("uniform", "shift"):
+            delta = correction(e, u, s, mode)
+            self.assertTrue((delta*u >= 0).all())
+            torch.testing.assert_close(delta.abs().mean((2, 3)), normal.abs().mean((2, 3)))
+            torch.testing.assert_close(delta[-1:], correction(e[-1:], u[-1:], s[-1:], mode))
+            self.assertGreater((normal-delta).abs().max(), .01)
+
+    def test_gradients(self):
+        e = torch.rand(2, 1, 4, 5, dtype=torch.double, requires_grad=True)
+        d = torch.randn_like(e, requires_grad=True)
+        a = torch.rand(2, 1, 1, 1, dtype=torch.double, requires_grad=True)
+        for key in ["uniform", "boundary"]:
+            self.assertTrue(torch.autograd.gradcheck(lambda *x: correction(*x, key), (e,d,a)))
+
+    def test_shared_initialization_and_training(self):
+        full, common, partial = set(), set(), set()
+        x = torch.randn(2, 3, 64, 64)
+        y = (torch.rand(2, 1, 64, 64) > .8).float()
+        for arm in ARMS:
+            torch.manual_seed(5)
+            net = build(read(CONFIG), arm)
+            initial, h = initial_state(net)
+            common.add(common_hash(initial))
+            if arm != "prior":
+                partial.add(common_hash(initial, True))
+            if arm in ("boundary", "uniform", "unsupervised"):
+                full.add(h)
+            with self.assertRaises(ValueError):
+                net(x, ("shift",))
+            out = net(x)
+            loss = criterion(out, y, net.grad_label(y), arm, .3)
+            self.assertEqual(loss[3].item() > 0, arm in ("boundary", "uniform", "auxiliary"))
+            loss[-1].backward()
+            self.assertTrue(all(q.grad is not None and torch.isfinite(q.grad).all() for q in net.parameters()))
+        self.assertEqual([len(common),len(partial),len(full)], [1,1,1])
+
+    def test_inference(self):
+        net = build(read(CONFIG), "boundary").eval()
+        x = torch.randn(2, 3, 64, 96)
+        with torch.inference_mode():
+            plain, z = net(x), net(x, INTERVENTIONS)
+            torch.testing.assert_close(plain["logits"], z["logits"])
+            torch.testing.assert_close(z["off"], z["base"])
+            torch.testing.assert_close(z["fixed"], z["logits"])
+            self.assertEqual(z["edge_logits"].shape, (2,1,64,96))
+            self.assertTrue(((z["strength"] > 0) & (z["strength"] < 4)).all())
+            with self.assertRaises(ValueError):
+                net(x[:, :, :-1])

@@ -12,6 +12,12 @@ their predictions or training logs. No historical accuracy number is an expected
 The custom B4-scale encoder has an additional width multiplier. Training starts from random
 initialization unless a compatible state dictionary is provided.
 
+## Boundary-conditioned texture recovery
+
+[Study protocol and code](docs/BOUNDARY.md) for a signed logit correction
+with predicted contour support, a learned image-level amplitude and an
+absolute-magnitude-matched control. This is an optional experimental model.
+
 ## Learned texture retention
 
 [The 224-pixel paired protocol](docs/RETENTION.md) separates the learned
