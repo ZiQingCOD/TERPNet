@@ -2,7 +2,6 @@
 import unittest
 
 import torch
-from torch.nn import functional as F
 
 from terpnet.boundary import ARMS, INTERVENTIONS, band, build, correction, high_pass
 from experiments.boundary_train import CONFIG, common_hash, criterion, initial_state, read
@@ -83,3 +82,35 @@ class BoundaryTests(unittest.TestCase):
             self.assertTrue(((z["strength"] > 0) & (z["strength"] < 4)).all())
             with self.assertRaises(ValueError):
                 net(x[:, :, :-1])
+
+
+class ScoringTests(unittest.TestCase):
+    def test_threshold_and_tolerance(self):
+        import numpy as np
+        from experiments.boundary_eval import score_batch
+        y = np.zeros((1,64,64),np.uint8)
+        y[0,30,30] = 1
+        x = np.zeros_like(y,dtype=float)
+        x[0,30,32] = .5
+        row = score_batch(["a"],y,{"model":x})["model"][0]
+        self.assertAlmostEqual(row[4],1.)
+        self.assertAlmostEqual(row[5],0.)
+        self.assertAlmostEqual(row[6],1.)
+
+    def test_macro_weight_and_sign(self):
+        from experiments.boundary_stats import analyze, TESTS, SCORES
+        cfg = read(CONFIG)
+        rows = []
+        for s in cfg["study"]["seeds"]:
+            for e in cfg["study"]["checkpoints"]:
+                for sp in TESTS if e==30 else ("NC4K",):
+                    for arm in ARMS:
+                        modes = ("model", *INTERVENTIONS) if e==30 and arm=="boundary" else ("model",)
+                        for m in modes:
+                            x = .4 + (.2 if arm=="boundary" and sp=="CAMO" else 0) - (.1 if m=="off" else 0)
+                            rows.append(dict(seed=s, arm=arm, epoch=e, split=sp, mode=m,
+                                             **dict.fromkeys(SCORES,x)))
+        z = analyze(rows,cfg)["milestones"]["30"]["Macro"]["boundary_F"]
+        self.assertAlmostEqual(z["boundary_minus"]["uniform"]["mean"],.05)
+        self.assertAlmostEqual(z["boundary_minus"]["uniform"]["wilcoxon_p"],.03125)
+        self.assertAlmostEqual(z["interventions"]["off"]["mean"],-.1)

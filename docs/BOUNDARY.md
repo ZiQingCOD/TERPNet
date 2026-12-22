@@ -78,3 +78,26 @@ snapshot restores optimizer and model states. Completed fits and their
 checkpoint digests are verified before skipping them. To inspect the
 training record without loading the model use experiments.retention_progress
 with --runs and --eval set to the new directories.
+
+## Evaluation
+
+```bash
+python -m experiments.boundary_eval --cache "$RUN/cache" --runs "$RUN/runs" --out "$RUN/eval" --device "$DEVICE"
+python -m experiments.boundary_stats --runs "$RUN/runs" --eval "$RUN/eval" --manifest "$RUN/cache/manifest.json" --out "$RUN/summary"
+python -m experiments.boundary_latency --runs "$RUN/runs" --out "$RUN/latency.json" --device "$DEVICE"
+```
+
+Evaluation can run alongside training after protocol.json exists by adding
+--wait 86400 to the first command. Run timing after both jobs finish. The first
+seed is benchmarked in two independently ordered sessions with ten balanced
+rounds, 10 warm-ups and 40 synchronized single-image passes per round.
+
+The statistics command verifies checkpoint hashes, common initial parameters,
+epoch order, gradients, weight changes, metric tables, source revisions and
+diagnostic identities before writing statistics.json. The five arm keys map
+to the protocol above. For trained models the sign is Boundary minus control.
+Interventions use changed minus intact. Each final benchmark has BF1, boundary_F
+(BF2), BF3, S_alpha, MAE, E_adaptive and weighted_F. Interventions omit weighted_F.
+Diagnostic tables include the correction magnitude within the true two-sided
+band and outside it. An empty region is assigned zero for these two diagnostics.
+The target masks are used only after forward inference to measure localization.
