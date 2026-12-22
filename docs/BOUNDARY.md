@@ -111,3 +111,15 @@ python -m tools.plot_boundary --summary "$RUN/summary" --examples "$RUN/eval/see
 The cases are the first three NC4K names in the manifest. They show predictions
 with and without correction from the same checkpoint. The signed scale is fixed
 at −4 to +4 across images.
+
+## Exploratory polarity analysis
+
+After inspecting the first seed's first three maps we added a sensitivity
+analysis for direction. The main endpoint is unchanged. On every final
+Boundary model, leave only the positive or only the negative changes and count
+threshold crossings against the mask. The sign filters change total magnitude.
+The script rechecks each intact and disabled BF2 against the saved evaluation.
+
+```bash
+python -m experiments.boundary_direction --cache "$RUN/cache" --runs "$RUN/runs" --eval "$RUN/eval" --out "$RUN/direction" --device "$DEVICE"
+```

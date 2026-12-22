@@ -114,3 +114,14 @@ class ScoringTests(unittest.TestCase):
         self.assertAlmostEqual(z["boundary_minus"]["uniform"]["mean"],.05)
         self.assertAlmostEqual(z["boundary_minus"]["uniform"]["wilcoxon_p"],.03125)
         self.assertAlmostEqual(z["interventions"]["off"]["mean"],-.1)
+
+
+class PolarityTests(unittest.TestCase):
+    def test_error_transitions(self):
+        import numpy as np
+        from experiments.boundary_direction import classify
+        gt = np.array([[1,0],[1,0]], np.uint8)
+        a = np.array([[.1,.4],[.8,.9]])
+        result = classify("case",gt,a,1-a)
+        for k in ("fixed_fn", "fixed_fp", "new_fn", "new_fp"):
+            self.assertEqual(result[k],1)
